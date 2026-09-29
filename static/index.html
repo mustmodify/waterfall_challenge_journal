@@ -345,10 +345,6 @@
       padding: 4px 6px; border-radius: 6px;
       border: 1px solid var(--line); background: var(--field-bg);
     }
-    #walk-read {
-      margin: 4px 0 0; font-size: 0.68rem; text-transform: uppercase;
-      letter-spacing: 0.12em; color: var(--haze);
-    }
 
     .elevation-row {
       display: grid;
@@ -1513,18 +1509,15 @@
           <label for="rating-solitude-color">Color</label>
         </div>
       </div>
-      <div class="walk-block">
-        <div class="filter-row walk-row" role="group" aria-label="How far you are willing to walk">
-          <span class="filter-label indent">Hike</span>
-          <div class="walk-pair">
-            From
-            <select id="walk-min" aria-label="Shortest walk, miles"></select>
-            to
-            <select id="walk-max" aria-label="Longest walk, miles"></select>
-            miles
-          </div>
+      <div class="filter-row walk-row" role="group" aria-label="How far you are willing to walk">
+        <span class="filter-label indent">Hike</span>
+        <div class="walk-pair">
+          From
+          <select id="walk-min" aria-label="Shortest walk, miles"></select>
+          to
+          <select id="walk-max" aria-label="Longest walk, miles"></select>
+          miles
         </div>
-        <p id="walk-read">Any distance</p>
       </div>
     </div>
     <div id="area-pick" hidden>
@@ -2258,13 +2251,6 @@
 
     function syncWalk() {
       renderWalkOptions();
-
-      let text = describeWalk();
-      if (walkFilterOn()) {
-        const missing = state.features.filter((g) => walkMiles(g) === null).length;
-        if (missing) text += ' \u00b7 ' + missing + ' with no distance hidden';
-      }
-      $('walk-read').textContent = text;
     }
 
     function setWalk(which, raw) {
