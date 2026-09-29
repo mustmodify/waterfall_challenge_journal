@@ -340,8 +340,8 @@
       display: flex; align-items: center; gap: 6px;
       font-size: 0.8rem; color: var(--haze);
     }
-    .walk-pair input {
-      width: 4.5rem; font: inherit; font-size: 0.85rem; color: var(--mist);
+    .walk-pair select {
+      font: inherit; font-size: 0.85rem; color: var(--mist);
       padding: 4px 6px; border-radius: 6px;
       border: 1px solid var(--line); background: var(--field-bg);
     }
@@ -1513,20 +1513,20 @@
           <label for="rating-solitude-color">Color</label>
         </div>
       </div>
-    </div>
-    <div class="filter-row walk-row" role="group" aria-label="How far you are willing to walk">
-      <span class="filter-label">Hike</span>
-      <div class="walk-pair">
-        From
-        <input type="number" id="walk-min" inputmode="decimal" min="0" step="0.25"
-               value="0" aria-label="Shortest walk, miles">
-        to
-        <input type="number" id="walk-max" inputmode="decimal" min="0" step="0.25"
-               aria-label="Longest walk, miles">
-        miles
+      <div class="walk-block">
+        <div class="filter-row walk-row" role="group" aria-label="How far you are willing to walk">
+          <span class="filter-label indent">Hike</span>
+          <div class="walk-pair">
+            From
+            <select id="walk-min" aria-label="Shortest walk, miles"></select>
+            to
+            <select id="walk-max" aria-label="Longest walk, miles"></select>
+            miles
+          </div>
+        </div>
+        <p id="walk-read">Any distance</p>
       </div>
     </div>
-    <p id="walk-read">Any distance</p>
     <div id="area-pick" hidden>
       <span class="row-label">Area</span>
       <span id="area-current"></span>
@@ -2124,10 +2124,16 @@
       return 'calc(' + THUMB / 2 + 'px + ' + fraction * 100 + '% - ' + fraction * THUMB + 'px)';
     }
 
-    // The longest hike anybody has recorded, so the max box can open on it
-    // rather than on a number chosen here. Computed once the features are in;
-    // until then the filter is simply off.
+    // Offered distances, bunched at the near end because hiking distances are:
+    // half of these waterfalls are under two miles, so quarter-mile steps
+    // matter down there and nothing does between 20 and 36.
+    const WALK_LADDER = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8,
+                         10, 12, 15, 20];
+
+    // The real top of the range, from the data rather than from a number
+    // chosen here. Until the features are in the filter is simply off.
     let walkCeiling = Infinity;
+    let walkStops = WALK_LADDER;
 
     function measureWalk() {
       let top = 0;
@@ -2136,7 +2142,26 @@
         if (m !== null && m > top) top = m;
       });
       walkCeiling = Math.ceil(top * 4) / 4;
+      // The ladder stops at 20; the longest hike anybody recorded is further
+      // out than that, and it has to be selectable or the top of the range is
+      // unreachable.
+      walkStops = WALK_LADDER.filter((n) => n < walkCeiling).concat([walkCeiling]);
       if (state.walk.max === Infinity) state.walk.max = walkCeiling;
+    }
+
+    const walkMilesLabel = (n) =>
+      n === Math.round(n) ? String(n) : String(n).replace(/^0/, '');
+
+    // Each menu offers only what the other end leaves room for, which is how
+    // you can see what the choices are and cannot ask for a backwards range.
+    function renderWalkOptions() {
+      const opts = (list, chosen) => list.map((n) =>
+        '<option value="' + n + '"' + (n === chosen ? ' selected' : '') + '>' +
+        walkMilesLabel(n) + '</option>').join('');
+      $('walk-min').innerHTML =
+        opts(walkStops.filter((n) => n <= state.walk.max), state.walk.min);
+      $('walk-max').innerHTML =
+        opts(walkStops.filter((n) => n >= state.walk.min), state.walk.max);
     }
 
     // Free text from several sources: "Roadside", "4.4", "0.6 Miles (out and
@@ -2232,16 +2257,7 @@
 
 
     function syncWalk() {
-      const lo = $('walk-min');
-      const hi = $('walk-max');
-      lo.value = state.walk.min;
-      hi.value = state.walk.max === Infinity ? '' : state.walk.max;
-      // Each box bounds the other, so the pair cannot be asked for a range
-      // that runs backwards: once you have said three miles at the bottom,
-      // the top will not offer you two.
-      lo.max = state.walk.max === Infinity ? '' : state.walk.max;
-      hi.min = state.walk.min;
-      hi.max = walkCeiling === Infinity ? '' : walkCeiling;
+      renderWalkOptions();
 
       let text = describeWalk();
       if (walkFilterOn()) {
@@ -2252,16 +2268,11 @@
     }
 
     function setWalk(which, raw) {
-      // An empty box is "no limit at this end" rather than zero: clearing the
-      // top one should widen the range, not collapse it.
-      const blank = String(raw).trim() === '';
-      let value = blank ? (which === 'min' ? 0 : walkCeiling) : Number(raw);
-      if (!isFinite(value) || value < 0) return;
-      if (which === 'max' && value > walkCeiling) value = walkCeiling;
-
+      const value = Number(raw);
+      if (!isFinite(value)) return;
       state.walk[which] = value;
-      // They can meet but not cross, so pushing one past the other carries it
-      // along rather than inverting the range.
+      // Each menu already hides anything that would invert the range, so this
+      // is a guard rather than a correction.
       if (state.walk.min > state.walk.max) {
         state.walk[which === 'min' ? 'max' : 'min'] = value;
       }
@@ -2271,8 +2282,6 @@
     }
 
     ['min', 'max'].forEach((which) => {
-      // On change rather than input: typing "12" passes through "1" on the
-      // way, and redrawing the map for that is both slow and a lie.
       $('walk-' + which).addEventListener('change', (e) => {
         setWalk(which, e.target.value);
         track('filter_walk', { range: describeWalk() });
