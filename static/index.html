@@ -337,23 +337,6 @@
     /* The chosen range, where a switch sits on the rows above. */
     #walk-value { font-size: 0.76rem; color: var(--mist); white-space: nowrap; }
 
-    /* A histogram of the distances, sitting directly above the track it
-       belongs to so the two read as one control: the bars say where the
-       waterfalls are, the thumbs say which of them you want. */
-    .walk-range { height: 72px; flex: none; width: 100%; margin-top: 2px; }
-    .walk-bars {
-      position: absolute; top: 0; left: 8px; right: 8px; height: 30px;
-      display: flex; align-items: flex-end; gap: 1px;
-    }
-    .walk-bars i {
-      flex: 1; min-height: 1px; border-radius: 1px 1px 0 0;
-      background: var(--line); transition: background 0.12s ease;
-    }
-    .walk-bars i.in { background: var(--accent); }
-    .walk-range .range-track { top: 39px; }
-    .walk-range input { top: 30px; }
-    .walk-range .range-ticks { top: 49px; }
-    .walk-range .range-ticks span { font-size: 0.68rem; }
 
     .elevation-row {
       display: grid;
@@ -418,6 +401,38 @@
        would sit outside the bar. Hang them inward instead. */
     .range-ticks span:first-child { transform: none; }
     .range-ticks span:last-child { transform: translateX(-100%); }
+
+    /* A histogram of the distances, sitting directly above the track it
+       belongs to so the two read as one control: the bars say where the
+       waterfalls are, the thumbs say which of them you want.
+       
+       These have to come after the .range rules above and match on both
+       classes. .walk-range alone is the same weight as .range, and being
+       written earlier it lost -- which left the track 39px down and the thumbs
+       still at the top, in a box 32px too short to hold either. */
+    .range.walk-range { height: 74px; flex: none; width: 100%; margin-top: 4px; }
+    .range.walk-range .walk-bars {
+      position: absolute; top: 0; left: 8px; right: 8px; height: 30px;
+      display: flex; align-items: flex-end; gap: 1px;
+    }
+    .range.walk-range .walk-bars i {
+      flex: 1; min-height: 1px; border-radius: 1px 1px 0 0;
+      background: var(--line); transition: background 0.12s ease;
+    }
+    .range.walk-range .walk-bars i.in { background: var(--accent); }
+    /* The thumb is centred in its 22px input, so an input at 30 puts the thumb
+       centre at 41 -- which is where the 4px track's centre has to be too. */
+    .range.walk-range input { top: 30px; }
+    /* Inset by half a thumb at each end, which is exactly how far the thumb
+       centres travel. The shared trackPos() puts that inset into the fill
+       instead, which leaves 8px of grey showing past the fill even at full
+       width -- and grey past the end reads as "the handle is not all the way
+       out". Insetting the track means the fill can be a plain percentage of it
+       and reaches both ends. Same inset as the bars above it, so all three
+       line up. */
+    .range.walk-range .range-track { top: 39px; left: 8px; right: 8px; }
+    .range.walk-range .range-ticks { top: 52px; }
+    .range.walk-range .range-ticks span { font-size: 0.68rem; }
 
     #elevation-read {
       grid-column: 2;
@@ -2307,9 +2322,11 @@
       $('walk-min').value = Math.round(lo * SLIDER_STEPS);
       $('walk-max').value = Math.round(hi * SLIDER_STEPS);
 
+      // Percentages of the track, which is itself inset to the thumbs' travel,
+      // so full width means full width.
       const fill = $('walk-fill');
-      fill.style.left = trackPos(lo);
-      fill.style.right = trackPos(1 - hi);
+      fill.style.left = (lo * 100).toFixed(3) + '%';
+      fill.style.right = ((1 - hi) * 100).toFixed(3) + '%';
 
       // The bars inside the range light up, which is the part the old slider
       // could not do: you can see how much of the set you have just kept.
