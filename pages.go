@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -102,15 +103,49 @@ func bannerFor(canonical string) banner {
 
 var pageTemplates *template.Template
 
-func initPages() {
-	pageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
+// Every HTML file this server hands out is read from disk when it is asked
+// for, except the ones that are Go templates -- those were parsed once at
+// startup, so editing them did nothing until the process was restarted. That
+// is a surprise nobody needs while writing copy, and it cost an afternoon of
+// wondering why a stylesheet change had not appeared.
+//
+// So in development the templates are parsed per request and behave like every
+// other file. PORT is set by the host and by nothing else, which is already
+// how main decides what address to listen on.
+var devMode = os.Getenv("PORT") == ""
+
+func parsePages() (*template.Template, error) {
+	return template.New("").Funcs(template.FuncMap{
 		"kindPath": func(kind string) string {
 			if kind == "tower" {
 				return "tower"
 			}
 			return "waterfall"
 		},
-	}).ParseGlob("templates/*.html"))
+	}).ParseGlob("templates/*.html")
+}
+
+func initPages() {
+	t, err := parsePages()
+	if err != nil {
+		log.Fatalf("parsing templates/: %v", err)
+	}
+	pageTemplates = t
+}
+
+// The parsed pages, freshly read in development. A parse error while editing
+// should be a broken page and a log line, not a dead server, so the last good
+// set is kept and reused.
+func pages() *template.Template {
+	if !devMode {
+		return pageTemplates
+	}
+	t, err := parsePages()
+	if err != nil {
+		log.Printf("reparsing templates/: %v", err)
+		return pageTemplates
+	}
+	return t
 }
 
 func itoa(n int) string { return fmt.Sprintf("%d", n) }
@@ -124,7 +159,7 @@ func plural(n int, word string) string {
 
 func render(w http.ResponseWriter, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := pageTemplates.ExecuteTemplate(w, name, data); err != nil {
+	if err := pages().ExecuteTemplate(w, name, data); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }
@@ -294,11 +329,24 @@ func placeHandler(w http.ResponseWriter, r *http.Request) {
 // title, description, canonical url -- is per-place when the page is reached
 // at /falls/<id>-<slug>, and site-level at /.
 //
-// Parsed once at startup. index.html contains no other template actions, so
-// the only thing this changes about the file is those four placeholders.
+// index.html contains no other template actions, so the only thing this
+// changes about the file is those four placeholders. Parsed once at startup in
+// production and per request in development -- see devMode above.
 var bareDistance = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 var appTemplate = template.Must(template.ParseFiles("static/index.html"))
+
+func appPage() *template.Template {
+	if !devMode {
+		return appTemplate
+	}
+	t, err := template.ParseFiles("static/index.html")
+	if err != nil {
+		log.Printf("reparsing static/index.html: %v", err)
+		return appTemplate
+	}
+	return t
+}
 
 type appHead struct {
 	Title     string
@@ -316,7 +364,7 @@ func renderApp(w http.ResponseWriter, head appHead) {
 	// yesterday's ratings.js against today's page breaks the drawer.
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := appTemplate.Execute(w, head); err != nil {
+	if err := appPage().Execute(w, head); err != nil {
 		log.Printf("rendering the map page: %v", err)
 	}
 }
