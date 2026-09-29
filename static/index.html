@@ -334,17 +334,26 @@
        distance hidden" -- and as a flex sibling it stole that width from the
        bar, so the bar grew and shrank while you were using it. Here it sits on
        its own line and the bar's width depends on nothing but the panel. */
-    /* Two boxes and the words between them, sitting where a switch sits on
-       the rows above. */
-    .walk-pair {
-      display: flex; align-items: center; gap: 6px;
-      font-size: 0.8rem; color: var(--haze);
+    /* The chosen range, where a switch sits on the rows above. */
+    #walk-value { font-size: 0.76rem; color: var(--mist); white-space: nowrap; }
+
+    /* A histogram of the distances, sitting directly above the track it
+       belongs to so the two read as one control: the bars say where the
+       waterfalls are, the thumbs say which of them you want. */
+    .walk-range { height: 72px; flex: none; width: 100%; margin-top: 2px; }
+    .walk-bars {
+      position: absolute; top: 0; left: 8px; right: 8px; height: 30px;
+      display: flex; align-items: flex-end; gap: 1px;
     }
-    .walk-pair select {
-      font: inherit; font-size: 0.85rem; color: var(--mist);
-      padding: 4px 6px; border-radius: 6px;
-      border: 1px solid var(--line); background: var(--field-bg);
+    .walk-bars i {
+      flex: 1; min-height: 1px; border-radius: 1px 1px 0 0;
+      background: var(--line); transition: background 0.12s ease;
     }
+    .walk-bars i.in { background: var(--accent); }
+    .walk-range .range-track { top: 39px; }
+    .walk-range input { top: 30px; }
+    .walk-range .range-ticks { top: 49px; }
+    .walk-range .range-ticks span { font-size: 0.68rem; }
 
     .elevation-row {
       display: grid;
@@ -1512,14 +1521,19 @@
           <label for="rating-solitude-color">Color</label>
         </div>
       </div>
-      <div class="filter-row walk-row" role="group" aria-label="How far you are willing to walk">
-        <span class="filter-label indent">Hike</span>
-        <div class="walk-pair">
-          From
-          <select id="walk-min" aria-label="Shortest walk, miles"></select>
-          to
-          <select id="walk-max" aria-label="Longest walk, miles"></select>
-          miles
+      <div class="walk-block">
+        <div class="filter-row">
+          <span class="filter-label indent">Hike</span>
+          <span id="walk-value">Any distance</span>
+        </div>
+        <div class="range walk-range" id="walk">
+          <div class="walk-bars" id="walk-bars" aria-hidden="true"></div>
+          <div class="range-track"><div class="range-fill" id="walk-fill"></div></div>
+          <div class="range-ticks" id="walk-ticks" aria-hidden="true"></div>
+          <input type="range" id="walk-min" min="0" max="1000" step="1" value="0"
+                 aria-label="Shortest walk">
+          <input type="range" id="walk-max" min="0" max="1000" step="1" value="1000"
+                 aria-label="Longest walk">
         </div>
       </div>
     </div>
@@ -2124,44 +2138,75 @@
       return 'calc(' + THUMB / 2 + 'px + ' + fraction * 100 + '% - ' + fraction * THUMB + 'px)';
     }
 
-    // Offered distances, bunched at the near end because hiking distances are:
-    // half of these waterfalls are under two miles, so quarter-mile steps
-    // matter down there and nothing does between 20 and 36.
-    const WALK_LADDER = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8,
-                         10, 12, 15, 20];
+    // Hike distance is skewed hard: half of these waterfalls are under two
+    // miles and nothing at all sits between 20 and 36. On a linear axis the
+    // whole filter happens in the first tenth of the track and the rest is
+    // empty, which is what made the old slider useless. So the axis is the
+    // square root of the distance: the near end gets the room it needs, and
+    // every bar still covers an equal span of the axis, which a hand-picked
+    // list of stops could never manage.
+    const WALK_BINS = 44;
+    const WALK_TICKS = [0.25, 1, 2, 5, 10, 20];
+    const SLIDER_STEPS = 1000;
 
-    // The real top of the range, from the data rather than from a number
-    // chosen here. Until the features are in the filter is simply off.
+    // The real top of the range, from the data rather than a number chosen
+    // here. Until the features are in, the filter is off.
     let walkCeiling = Infinity;
-    let walkStops = WALK_LADDER;
 
-    function measureWalk() {
-      let top = 0;
-      state.features.forEach((g) => {
-        const m = walkMiles(g);
-        if (m !== null && m > top) top = m;
-      });
-      walkCeiling = Math.ceil(top * 4) / 4;
-      // The ladder stops at 20; the longest hike anybody recorded is further
-      // out than that, and it has to be selectable or the top of the range is
-      // unreachable.
-      walkStops = WALK_LADDER.filter((n) => n < walkCeiling).concat([walkCeiling]);
-      if (state.walk.max === Infinity) state.walk.max = walkCeiling;
+    const walkPos = (miles) =>
+      isFinite(walkCeiling) && walkCeiling > 0 ? Math.sqrt(miles / walkCeiling) : 0;
+    const walkAt = (pos) => walkCeiling * pos * pos;
+
+    // Rounded finer at the near end, where a quarter mile against a half mile
+    // is the difference between a pull-off and a walk.
+    function tidyMiles(m) {
+      const step = m < 1 ? 0.05 : m < 5 ? 0.1 : 0.25;
+      return Math.round(m / step) * step;
     }
 
-    const walkMilesLabel = (n) =>
-      n === Math.round(n) ? String(n) : String(n).replace(/^0/, '');
+    const walkLabel = (m) =>
+      m === Math.round(m) ? String(m) : String(Number(m.toFixed(2))).replace(/^0/, '');
 
-    // Each menu offers only what the other end leaves room for, which is how
-    // you can see what the choices are and cannot ask for a backwards range.
-    function renderWalkOptions() {
-      const opts = (list, chosen) => list.map((n) =>
-        '<option value="' + n + '"' + (n === chosen ? ' selected' : '') + '>' +
-        walkMilesLabel(n) + '</option>').join('');
-      $('walk-min').innerHTML =
-        opts(walkStops.filter((n) => n <= state.walk.max), state.walk.min);
-      $('walk-max').innerHTML =
-        opts(walkStops.filter((n) => n >= state.walk.min), state.walk.max);
+    // The axis stops at the 99th percentile rather than the longest hike on
+    // record. One waterfall is 36 miles out and the next longest is 19, so
+    // scaling to the true maximum spent the top third of the track on a single
+    // place. Anything beyond the end falls in the last bar, and a thumb parked
+    // there means "and further", which is what describeWalk already says.
+    function measureWalk() {
+      const all = [];
+      state.features.forEach((g) => {
+        const m = walkMiles(g);
+        if (m !== null) all.push(m);
+      });
+      all.sort((a, b) => a - b);
+      const p99 = all.length
+        ? all[Math.min(all.length - 1, Math.floor(all.length * 0.99))] : 1;
+      walkCeiling = Math.max(1, Math.ceil(p99 * 4) / 4);
+      if (state.walk.max === Infinity) state.walk.max = walkCeiling;
+      drawWalkBars();
+      drawWalkTicks();
+    }
+
+    // One count per bin, with heights by square root as well: two bins hold
+    // most of the waterfalls, and scaling by the raw count leaves every other
+    // bar a flat line against them.
+    function drawWalkBars() {
+      const counts = new Array(WALK_BINS).fill(0);
+      state.features.forEach((g) => {
+        const m = walkMiles(g);
+        if (m === null) return;
+        counts[Math.min(WALK_BINS - 1, Math.floor(walkPos(m) * WALK_BINS))]++;
+      });
+      const tallest = Math.max(1, ...counts);
+      $('walk-bars').innerHTML = counts.map((n) =>
+        '<i style="height:' + (n === 0 ? 1 : Math.round(Math.sqrt(n / tallest) * 30)) +
+        'px"></i>').join('');
+    }
+
+    function drawWalkTicks() {
+      $('walk-ticks').innerHTML = WALK_TICKS.filter((m) => m <= walkCeiling)
+        .map((m) => '<span style="left:' + (walkPos(m) * 100).toFixed(2) + '%">' +
+          (m === 0.25 ? '\u00bc' : String(m)) + '</span>').join('');
     }
 
     // Free text from several sources: "Roadside", "4.4", "0.6 Miles (out and
@@ -2238,36 +2283,56 @@
       // Narrowing by distance cannot keep what has no distance. Saying so in
       // the readout beats quietly dropping 59 waterfalls.
       if (miles === null) return false;
+      // A thumb at the top of the axis is "and further", so it must not cut
+      // off the handful of hikes that live past the end of it.
+      if (state.walk.max >= walkCeiling) return miles >= state.walk.min;
       return miles >= state.walk.min && miles <= state.walk.max;
     }
 
     function describeWalk() {
       const lo = state.walk.min;
       const hi = state.walk.max;
-      const top = hi >= walkCeiling;
-      const miles = (n) => (n === Math.round(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
       if (!walkFilterOn()) return 'Any distance';
-      if (lo === 0 && hi === 0) return 'roadside only';
-      // The last stop is the longest hike anybody recorded, so pinning the
-      // right handle there is "and everything beyond", not "up to 36 miles".
-      if (top) return 'over ' + miles(lo) + ' miles';
-      if (lo === 0) return 'up to ' + miles(hi) + ' miles';
-      return miles(lo) + ' to ' + miles(hi) + ' miles';
+      if (lo === 0 && hi === 0) return 'Roadside only';
+      // The top of the range is the longest hike anybody recorded, so a thumb
+      // parked there means "and everything beyond", not "up to 36 miles".
+      if (hi >= walkCeiling) return 'Over ' + walkLabel(lo) + ' mi';
+      if (lo === 0) return 'Up to ' + walkLabel(hi) + ' mi';
+      return walkLabel(lo) + '\u2013' + walkLabel(hi) + ' mi';
     }
 
-
     function syncWalk() {
-      renderWalkOptions();
+      const lo = walkPos(state.walk.min);
+      const hi = walkPos(state.walk.max);
+      $('walk-min').value = Math.round(lo * SLIDER_STEPS);
+      $('walk-max').value = Math.round(hi * SLIDER_STEPS);
+
+      const fill = $('walk-fill');
+      fill.style.left = trackPos(lo);
+      fill.style.right = trackPos(1 - hi);
+
+      // The bars inside the range light up, which is the part the old slider
+      // could not do: you can see how much of the set you have just kept.
+      const bars = $('walk-bars').children;
+      for (let i = 0; i < bars.length; i++) {
+        const from = walkAt(i / WALK_BINS);
+        const to = walkAt((i + 1) / WALK_BINS);
+        bars[i].classList.toggle('in', to >= state.walk.min && from <= state.walk.max);
+      }
+
+      $('walk-value').textContent = describeWalk();
     }
 
     function setWalk(which, raw) {
-      const value = Number(raw);
-      if (!isFinite(value)) return;
-      state.walk[which] = value;
-      // Each menu already hides anything that would invert the range, so this
-      // is a guard rather than a correction.
+      const pos = Number(raw) / SLIDER_STEPS;
+      if (!isFinite(pos)) return;
+      // Snapped to something a person would say out loud, so the readout is
+      // "1.5 mi" rather than "1.4832 mi".
+      state.walk[which] = tidyMiles(walkAt(pos));
+      // The thumbs can meet but not cross, so dragging one past the other
+      // pushes it along rather than inverting the range.
       if (state.walk.min > state.walk.max) {
-        state.walk[which === 'min' ? 'max' : 'min'] = value;
+        state.walk[which === 'min' ? 'max' : 'min'] = state.walk[which];
       }
       syncWalk();
       syncFilterButton();
@@ -2275,8 +2340,8 @@
     }
 
     ['min', 'max'].forEach((which) => {
-      $('walk-' + which).addEventListener('change', (e) => {
-        setWalk(which, e.target.value);
+      $('walk-' + which).addEventListener('input', (e) => setWalk(which, e.target.value));
+      $('walk-' + which).addEventListener('change', () => {
         track('filter_walk', { range: describeWalk() });
       });
     });
