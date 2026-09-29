@@ -2021,8 +2021,12 @@
         // to work for a signed-out first-time visitor arriving from a feature
         // card. Done here rather than at startup because the codes are not
         // known until the challenges have loaded.
+        //
+        // A link wins over what was remembered: somebody who followed one
+        // asked for that list now, whatever they were looking at yesterday.
         const wanted = new URLSearchParams(window.location.search).get('challenge');
         if (wanted && challengeBy(wanted)) state.view = wanted;
+        else restoreSavedList();
         if (user && user.is_admin && window.wjMarkInternal) window.wjMarkInternal(true);
         state.features = features;
         state.visits = visits;
@@ -3190,8 +3194,29 @@
       $('challenge-notes').innerHTML = escapeHtml(note) + link;
     }
 
+    // Somebody working through one challenge list is working through it for
+    // weeks, so opening the site should put them back on it rather than making
+    // them pick again every visit. Per browser, like the basemap; wj-view is
+    // already the map's centre and zoom.
+    function saveList() {
+      try { localStorage.setItem('wj-list', state.view); } catch (e) { /* private mode */ }
+    }
+
+    function restoreSavedList() {
+      let saved = null;
+      try { saved = localStorage.getItem('wj-list'); } catch (e) { /* private mode */ }
+      if (!saved) return;
+      // A list that has gone away, or one for a kind of place the map is not
+      // showing, is not something to restore into -- that would open on an
+      // empty map with no clue why.
+      const ok = saved === 'verified' || saved === 'all' ||
+        offeredChallenges().some((c) => c.name === saved);
+      if (ok) state.view = saved;
+    }
+
     $('view-select').addEventListener('change', (e) => {
       state.view = e.target.value;
+      saveList();
       track('select_view', { view: state.view });
       renderChallengeNotes();
       syncFilterButton();
